@@ -177,51 +177,117 @@ class RuleValidationError(ValueError):
     """Raised when downloaded or generated rule content is unsafe to use."""
 
 
-# 硬编码高优先级直连域名
+# 硬编码高优先级直连域名（去重冗余子域并移除无效 Bundle ID，同时涵盖 Apple Akamai CDN）
 apple_domains = [
-    "apple.com", "apple.cn", "apple-cloudkit.com", "apple-livephotoskit.com",
+    "apple.com",
+    "apple.cn",
+    "apple-cloudkit.com",
+    "apple-livephotoskit.com",
     # Apple added this suffix to its iCloud network requirements in July 2026.
     "apple-dns.net",
-    "icloud.com", "icloud.com.cn", "icloud-content.com", "me.com",
-    "files.apple.com", "ws.icloud.com", "com.apple.ubiquity.bulletin", "com.apple.photos",
-    "identity.apple.com", "gs.apple.com", "albert.apple.com", "gdmf.apple.com",
-    "setup.icloud.com", "configuration.apple.com", "itunes.com", "mzstatic.com",
-    "cdn-apple.com", "aaplimg.com", "static.ips.apple.com", "apps.apple.com",
-    "p30-buy.itunes.apple.com", "books.itunes.apple.com", "secure.store.apple.com",
-    "news-assets.apple.com", "streaming.apple.com", "music.apple.com", "tv.apple.com",
-    "search.itunes.apple.com", "push.apple.com", "1-courier.push.apple.com",
-    "2-courier.push.apple.com", "3-courier.push.apple.com", "4-courier.push.apple.com",
-    "5-courier.push.apple.com", "captive.apple.com", "deviceenrollment.apple.com",
-    "deviceservices-external.apple.com", "iprofiles.apple.com", "sq-device.apple.com",
-    "tbsc.apple.com", "time.apple.com", "time-ios.apple.com", "time-macos.apple.com",
-    "gsa.apple.com", "iadsdk.apple.com", "metrics.apple.com", "wallet.apple.com",
-    "weather-data.apple.com", "api.weather.com", "siri.apple.com", "locationd.apple.com",
-    "icloud-api.apple.com", "mask.icloud.com", "mask-h2.icloud.com", "gateway.icloud.com",
-    # Explicit iCloud diagnostics and newer Apple hosts to keep Shadowrocket routing direct.
-    "gc.apple.com", "icloud.apple.com", "probe.icloud.com", "pong.icloud.com",
-    "mask-api.icloud.com", "metrics.icloud.com",
+    "apple-mapkit.com",
+    "icloud.com",
+    "icloud.com.cn",
+    "icloud-content.com",
+    "me.com",
+    "itunes.com",
+    "mzstatic.com",
+    "cdn-apple.com",
+    "aaplimg.com",
+    "api.weather.com",
     # iCloud China/CNAME paths are required for reliable Notes and CloudKit sync.
-    "apzones.com", "apple-icloud.cn", "appleicloud.cn", "icloud-apple.cn",
-    "icloud.cn", "icloud.net.cn", "icloudapple.cn",
-    "www-cdn.icloud.com.akadns.net",
-]
-
-apple_keywords = [
+    "apzones.com",
+    "apple-icloud.cn",
+    "appleicloud.cn",
+    "icloud-apple.cn",
+    "icloud.cn",
+    "icloud.net.cn",
+    "icloudapple.cn",
+    # Apple Akamai CDN suffixes kept DIRECT for a consistent full-Apple DIRECT policy.
+    "apple.com.akadns.net",
+    "apple-support.akadns.net",
+    "origin-apple.com.akadns.net",
+    "itunes-apple.com.akadns.net",
+    "ls-apple.com.akadns.net",
+    "push-apple.com.akadns.net",
+    "cdn-apple.com.akadns.net",
     "icloud.com.akadns.net",
 ]
 
+apple_keywords = []
+
 tonghuashun_domains = [
-    "10jqka.com.cn", "hexin.cn", "data.10jqka.com.cn", "t.10jqka.com.cn",
-    "news.10jqka.com.cn", "q.10jqka.com.cn", "basic.10jqka.com.cn", "moni.10jqka.com.cn",
-    "upass.10jqka.com.cn", "user.10jqka.com.cn", "search.10jqka.com.cn", "5188.money.10jqka.com.cn",
+    "10jqka.com.cn",
+    "hexin.cn",
+]
+
+copilot_suffixes = [
+    "githubcopilot.com",
 ]
 
 copilot_domains = [
-    "api.githubcopilot.com",
     "copilot-proxy.githubusercontent.com",
     "copilot-telemetry.githubusercontent.com",
     "origin-tracker.githubusercontent.com",
 ]
+
+OPTIMIZED_DNS_SERVER = (
+    "dns-server = https://223.5.5.5/dns-query, "
+    "https://1.12.12.12/dns-query, 223.5.5.5, system"
+)
+
+EXCLUDED_MITM_HOSTNAMES = (
+    "*.googlevideo.com",
+)
+
+# Apple Inc. suffixes stripped from Johnshall Proxy to keep Apple 100% DIRECT
+# without touching unrelated hosts such as appledaily.tw.
+UPSTREAM_APPLE_PROXY_SUFFIXES = (
+    "apple.com",
+    "aaplimg.com",
+    "apple-dns.net",
+    "apple-mapkit.com",
+    "apple.news",
+    "apple.comscoreresearch.com",
+    "apple.com.akadns.net",
+    "apple-support.akadns.net",
+    "origin-apple.com.akadns.net",
+    "itunes-apple.com.akadns.net",
+    "ls-apple.com.akadns.net",
+    "push-apple.com.akadns.net",
+    "cdn-apple.com.akadns.net",
+    "icloud.com",
+    "icloud.com.akadns.net",
+    "mzstatic.com",
+    "itunes.com",
+)
+
+# Apple telemetry/ad Reject entries already covered by top-level Apple DIRECT.
+UPSTREAM_APPLE_REJECT_DOMAINS = {
+    "metrics.icloud.com",
+    "c.apple.com",
+    "securemetrics.apple.com",
+    "metrics.mzstatic.com",
+}
+
+# Over-broad or ad-conflicting Proxy rules removed from Johnshall's Proxy block.
+UPSTREAM_EXCLUDED_PROXY_RULES = {
+    ("DOMAIN-KEYWORD", "aws"),
+    ("DOMAIN-KEYWORD", "amazon"),
+    ("DOMAIN-SUFFIX", "cloudfront.net"),
+    ("DOMAIN-SUFFIX", "akamaiedge.net"),
+    ("DOMAIN-SUFFIX", "amazon-adsystem.com"),
+    ("DOMAIN-SUFFIX", "awstrack.me"),
+    ("DOMAIN-SUFFIX", "www-google-analytics.l.google.com"),
+    ("DOMAIN-SUFFIX", "ssl-google-analytics.l.google.com"),
+    ("DOMAIN-SUFFIX", "partnerad.l.google.com"),
+    ("DOMAIN-SUFFIX", "pagead.l.google.com"),
+    ("DOMAIN-SUFFIX", "pagead.google.com"),
+    ("DOMAIN-SUFFIX", "pagead-tpc.l.google.com"),
+    ("DOMAIN-SUFFIX", "mobileads.google.com"),
+    ("DOMAIN-SUFFIX", "ads.google.com"),
+    ("DOMAIN-SUFFIX", "afd.l.google.com"),
+}
 
 # Audited across focused rules from fmz200/wool_scripts,
 # blackmatrix7/ios_rule_script, and TG-Twilight/AWAvenue-Ads-Rule.
@@ -1264,7 +1330,7 @@ def inject_url_rewrite_rules(content, rules, marker, source_name):
     )
 
 
-def prepend_mitm_hostnames(content, hostnames, source_name):
+def prepend_mitm_hostnames(content, hostnames, source_name, exclude_hostnames=()):
     """Add required MITM hosts to the single hostname line without duplicates."""
     mitm_match = _single_section(content, "MITM", source_name)
     sections = _section_matches(content)
@@ -1286,14 +1352,18 @@ def prepend_mitm_hostnames(content, hostnames, source_name):
         )
 
     hostname_match = hostname_matches[0]
-    existing = [
-        item.strip()
-        for item in hostname_match.group(2).split(",")
-        if item.strip()
-    ]
-    existing_lower = {item.lower() for item in existing}
+    excluded_lower = {item.strip().lower() for item in exclude_hostnames if item.strip()}
+    existing = []
+    seen_existing = set()
+    for item in hostname_match.group(2).split(","):
+        cleaned = item.strip()
+        lowered = cleaned.lower()
+        if not cleaned or lowered in excluded_lower or lowered in seen_existing:
+            continue
+        seen_existing.add(lowered)
+        existing.append(cleaned)
     additions = [
-        hostname for hostname in hostnames if hostname.lower() not in existing_lower
+        hostname for hostname in hostnames if hostname.lower() not in seen_existing
     ]
     combined = additions + existing
     replacement = hostname_match.group(1) + ",".join(combined)
@@ -1328,15 +1398,136 @@ def validate_johnshall_content(content, source_name, baseline_count=None, conten
     return len(active_rules)
 
 
+def _canonical_ip_rule_type(rule_type, target):
+    """Promote legacy IPv6 prefixes labeled IP-CIDR to IP-CIDR6."""
+    if rule_type == "IP-CIDR" and ipaddress.ip_network(target, strict=False).version == 6:
+        return "IP-CIDR6"
+    return rule_type
+
+
+def _is_apple_proxy_domain(target):
+    domain = target.lower().rstrip(".")
+    return any(
+        domain == suffix or domain.endswith(f".{suffix}")
+        for suffix in UPSTREAM_APPLE_PROXY_SUFFIXES
+    )
+
+
+def _rule_dedup_key(rule_type, target, policy):
+    normalized_target = target.lower().rstrip(".") if rule_type in {
+        "DOMAIN",
+        "DOMAIN-SUFFIX",
+        "DOMAIN-KEYWORD",
+    } else target.lower()
+    return (rule_type.upper(), normalized_target, policy.lower())
+
+
+def transform_johnshall_rules(j_rules_raw, proxy_policy, locally_owned_rules=()):
+    """Split, normalize, filter, and deduplicate Johnshall [Rule] entries."""
+    owned = {rule.strip().upper() for rule in locally_owned_rules}
+    reject_lines = []
+    proxy_lines = []
+    geoip_lines = []
+    other_lines = []
+
+    seen_reject = set()
+    seen_proxy = set()
+    seen_geoip = set()
+    seen_other = set()
+
+    for line_number, raw_line in enumerate(j_rules_raw.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.upper() in owned:
+            continue
+
+        parts = validate_routed_rule(
+            line,
+            "Johnshall [Rule]",
+            line_number,
+            allow_match=True,
+        )
+        rule_type = parts[0].upper()
+        if rule_type in {"FINAL", "MATCH"}:
+            continue
+
+        target = parts[1]
+        effective_policy = re.split(r"\s+#", parts[2], maxsplit=1)[0].strip()
+        options = [option.lower() for option in parts[3:]]
+
+        rule_type = _canonical_ip_rule_type(rule_type, target)
+        if rule_type in {"IP-CIDR", "IP-CIDR6", "IP-ASN"} and "no-resolve" not in options:
+            options.append("no-resolve")
+
+        policy_lower = effective_policy.lower()
+        target_lower = target.lower().rstrip(".")
+
+        if rule_type == "GEOIP" and target.upper() == "CN" and policy_lower == "direct":
+            formatted = "GEOIP,CN,DIRECT"
+            key = ("GEOIP", "cn", "direct")
+            if key not in seen_geoip:
+                seen_geoip.add(key)
+                geoip_lines.append(formatted)
+            continue
+
+        if policy_lower.startswith("reject"):
+            if (
+                rule_type in {"DOMAIN", "DOMAIN-SUFFIX"}
+                and target_lower in UPSTREAM_APPLE_REJECT_DOMAINS
+            ):
+                continue
+            formatted_parts = [rule_type, target, effective_policy] + options
+            formatted = ",".join(formatted_parts)
+            if formatted.upper() in owned:
+                continue
+            key = _rule_dedup_key(rule_type, target, effective_policy)
+            if key not in seen_reject:
+                seen_reject.add(key)
+                reject_lines.append(formatted)
+            continue
+
+        if policy_lower == "proxy":
+            if rule_type in {"DOMAIN", "DOMAIN-SUFFIX"} and _is_apple_proxy_domain(target):
+                continue
+            if (rule_type, target_lower) in UPSTREAM_EXCLUDED_PROXY_RULES:
+                continue
+            formatted_parts = [rule_type, target, proxy_policy] + options
+            formatted = ",".join(formatted_parts)
+            key = _rule_dedup_key(rule_type, target, proxy_policy)
+            if key not in seen_proxy:
+                seen_proxy.add(key)
+                proxy_lines.append(formatted)
+            continue
+
+        formatted_parts = [rule_type, target, effective_policy] + options
+        formatted = ",".join(formatted_parts)
+        key = _rule_dedup_key(rule_type, target, effective_policy)
+        if key not in seen_other:
+            seen_other.add(key)
+            other_lines.append(formatted)
+
+    return {
+        "reject": reject_lines,
+        "proxy": proxy_lines,
+        "geoip": geoip_lines,
+        "other": other_lines,
+    }
+
+
 def attach_policy(line, policy):
-    """Insert a policy before optional provider-rule options such as no-resolve."""
+    """Insert a policy before optional provider-rule options and normalize IP rules."""
     parts = validate_provider_rule(
         line,
         allowed_rule_types=PINNED_PROVIDER_RULE_TYPES,
     )
     if not policy or "," in policy or "\n" in policy or "\r" in policy:
         raise RuleValidationError("策略名称为空或包含非法分隔符")
-    return ",".join(parts[:2] + [policy] + parts[2:])
+    rule_type = _canonical_ip_rule_type(parts[0].upper(), parts[1])
+    options = [option.lower() for option in parts[2:]]
+    if rule_type in {"IP-CIDR", "IP-CIDR6", "IP-ASN"} and "no-resolve" not in options:
+        options.append("no-resolve")
+    return ",".join([rule_type, parts[1], policy] + options)
 
 
 def _stage_bytes(path, data, suffix, mode):
@@ -1672,6 +1863,7 @@ def validate_generated_config(content, source_name="生成配置", min_rule_coun
     rule_block = content[rule_match.end():next_section.start()]
     active_rules = []
     final_indexes = []
+    geoip_cn_indexes = []
 
     for line_number, raw_line in enumerate(rule_block.splitlines(), start=1):
         line = raw_line.strip()
@@ -1683,6 +1875,40 @@ def validate_generated_config(content, source_name="生成配置", min_rule_coun
             raise RuleValidationError(
                 f"{source_name} [Rule]:{line_number}: 最终配置禁止运行时 RULE-SET"
             )
+        policy_field = parts[1] if rule_type == "FINAL" else parts[2]
+        if "#" in policy_field:
+            raise RuleValidationError(
+                f"{source_name} [Rule]:{line_number}: 最终配置策略字段禁止包含行内注释 {policy_field!r}"
+            )
+        if rule_type != "FINAL" and policy_field.strip().lower() == "proxy":
+            raise RuleValidationError(
+                f"{source_name} [Rule]:{line_number}: 最终配置禁止未统一的裸 Proxy 策略"
+            )
+        if rule_type == "IP-CIDR":
+            if ipaddress.ip_network(parts[1], strict=False).version != 4:
+                raise RuleValidationError(
+                    f"{source_name} [Rule]:{line_number}: IPv6 地址段必须使用 IP-CIDR6 而非 IP-CIDR"
+                )
+        if rule_type in {"IP-CIDR", "IP-CIDR6", "IP-ASN"}:
+            if len(parts) < 4 or parts[3].lower() != "no-resolve":
+                raise RuleValidationError(
+                    f"{source_name} [Rule]:{line_number}: {rule_type} 规则缺少 no-resolve"
+                )
+        if geoip_cn_indexes and rule_type in {
+            "DOMAIN",
+            "DOMAIN-SUFFIX",
+            "DOMAIN-KEYWORD",
+            "USER-AGENT",
+        }:
+            raise RuleValidationError(
+                f"{source_name} [Rule]:{line_number}: 禁止在 GEOIP,CN,DIRECT 之后出现 {rule_type} 规则"
+            )
+        if (
+            rule_type == "GEOIP"
+            and parts[1].upper() == "CN"
+            and policy_field.upper() == "DIRECT"
+        ):
+            geoip_cn_indexes.append(len(active_rules))
         if rule_type == "FINAL":
             final_indexes.append(len(active_rules))
         active_rules.append(line)
@@ -1690,6 +1916,10 @@ def validate_generated_config(content, source_name="生成配置", min_rule_coun
     if len(active_rules) < min_rule_count:
         raise RuleValidationError(
             f"{source_name}: 主规则只有 {len(active_rules)} 条，低于安全下限 {min_rule_count}"
+        )
+    if len(geoip_cn_indexes) != 1:
+        raise RuleValidationError(
+            f"{source_name}: GEOIP,CN,DIRECT 数量不是 1（实际 {len(geoip_cn_indexes)}）"
         )
     if len(final_indexes) != 1:
         raise RuleValidationError(f"{source_name}: FINAL 数量不是 1")
@@ -1743,6 +1973,11 @@ def validate_generated_config(content, source_name="生成配置", min_rule_coun
             raise RuleValidationError(
                 f"{source_name}: 懂球帝 MITM hostname 数量不是 1: {hostname}"
             )
+    for excluded_hostname in EXCLUDED_MITM_HOSTNAMES:
+        if excluded_hostname.lower() in mitm_hostnames:
+            raise RuleValidationError(
+                f"{source_name}: [MITM] 禁止包含已排除的 hostname: {excluded_hostname}"
+            )
 
     required_markers = [
         "# Claude SCCR2685 全家桶 (使用节点:",
@@ -1752,8 +1987,10 @@ def validate_generated_config(content, source_name="生成配置", min_rule_coun
         "# Dongqiudi Ads (REJECT)",
         "# OpenAI (使用节点:",
         "# GitHub Copilot & Codex (使用节点:",
-        "# --- Johnshall 去广告与基础代理区块 ---",
+        "# --- Johnshall 去广告区块 (REJECT) ---",
+        "# --- Johnshall 基础代理区块 ---",
         "# --- 国内常用 APP 及服务 (DIRECT) ---",
+        "# --- 地域 IP 直连兜底 ---",
         "# 兜底规则",
     ]
     marker_positions = []
@@ -1920,8 +2157,10 @@ def build_config(
     # 1. 构建硬编码高优先级规则。Claude 域名必须是 [Rule] 的首批有效规则；
     # Apple 仍放在全局 NTP 兜底之前，避免 time.apple.com 被端口规则抢走。
     apple_rules_str = f"# Apple & iCloud Services (DIRECT) - {now.strftime('%Y-%m-%d')}\n"
-    apple_rules_str += "".join([f"DOMAIN-SUFFIX,{d},DIRECT\n" for d in apple_domains]) + "\n"
-    apple_rules_str += "".join([f"DOMAIN-KEYWORD,{d},DIRECT\n" for d in apple_keywords]) + "\n"
+    apple_rules_str += "".join([f"DOMAIN-SUFFIX,{d},DIRECT\n" for d in apple_domains])
+    if apple_keywords:
+        apple_rules_str += "".join([f"DOMAIN-KEYWORD,{d},DIRECT\n" for d in apple_keywords])
+    apple_rules_str += "\n"
 
     tonghuashun_rules_str = f"# Tonghuashun (DIRECT) - {now.strftime('%Y-%m-%d')}\n"
     tonghuashun_rules_str += "".join([f"DOMAIN-SUFFIX,{d},DIRECT\n" for d in tonghuashun_domains]) + "\n"
@@ -1931,24 +2170,34 @@ def build_config(
         f"{DONGQIUDI_AD_RULE}\n\n"
     )
 
-    # 2. 构建 Copilot & OpenAI 强制分流
+    # 2. 构建 Copilot & Claude 强制分流
     copilot_rules_str = f"# GitHub Copilot & Codex (使用节点: {openai_node})\n"
+    copilot_rules_str += "".join([f"DOMAIN-SUFFIX,{d},{openai_node}\n" for d in copilot_suffixes])
     copilot_rules_str += "".join([f"DOMAIN,{d},{openai_node}\n" for d in copilot_domains]) + "\n"
 
     claude_groups = build_claude_rule_groups()
+    claude_emitted = set()
     claude_rules_str = f"# Claude SCCR2685 全家桶 (使用节点: {claude_node})\n"
     claude_rules_str += "# SCCR2685 主规则（域名与关键词优先）\n"
     for line in claude_groups["primary_priority"]:
-        claude_rules_str += f"{attach_policy(line, claude_node)}\n"
+        routed = attach_policy(line, claude_node)
+        claude_emitted.add(routed.lower())
+        claude_rules_str += f"{routed}\n"
     claude_rules_str += "# 原有 Claude 兼容补充（SCCR2685 未逐字包含）\n"
     for line in claude_groups["legacy_priority"]:
-        claude_rules_str += f"{attach_policy(line, claude_node)}\n"
+        routed = attach_policy(line, claude_node)
+        claude_emitted.add(routed.lower())
+        claude_rules_str += f"{routed}\n"
     claude_rules_str += "# Anthropic 官方条件补充（npm/bun 安装共享 registry）\n"
     for line in claude_groups["official_priority"]:
-        claude_rules_str += f"{attach_policy(line, claude_node)}\n"
+        routed = attach_policy(line, claude_node)
+        claude_emitted.add(routed.lower())
+        claude_rules_str += f"{routed}\n"
     claude_rules_str += "# SCCR2685 Anthropic 自有 IP / ASN 兜底\n"
     for line in claude_groups["network"]:
-        claude_rules_str += f"{attach_policy(line, claude_node)}\n"
+        routed = attach_policy(line, claude_node)
+        claude_emitted.add(routed.lower())
+        claude_rules_str += f"{routed}\n"
     claude_rules_str += "\n"
 
     claude_ntp_rules_str = f"# Claude SCCR2685 NTP 兜底 (使用节点: {claude_node})\n"
@@ -1970,7 +2219,8 @@ def build_config(
     )
     pending_cache_updates.extend(core_updates)
 
-    # 3. 处理 Johnshall 基础与去广告规则
+    # 3. 处理 Johnshall 基础与去广告规则（拆分 Reject 与 Proxy、补齐 no-resolve、
+    # 规范 IPv6、移除过宽/Apple 冲突代理规则，并把 GEOIP,CN,DIRECT 剥离至国内规则之后）
     _, j_content = core_results["johnshall"]
     if j_content is None:
         raise RuleValidationError("Johnshall 在线内容和本地缓存都不可用，保留现有配置")
@@ -1981,33 +2231,39 @@ def build_config(
     j_rules_raw = j_content[rule_body_start:next_section.start()]
     after_rules = j_content[next_section.start():]
 
-    optimized_dns = "dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query"
     before_rules, replacement_count = re.subn(
         r"(?m)^dns-server[ \t]*=[^\r\n]*",
-        optimized_dns,
+        OPTIMIZED_DNS_SERVER,
         before_rules,
     )
     if replacement_count != 1:
         raise RuleValidationError(f"Johnshall: dns-server 替换次数为 {replacement_count}，预期为 1")
 
-    # Remove upstream entries that conflict with the explicit iCloud DIRECT policy above.
-    upstream_apple_conflicts = {
-        "DOMAIN-SUFFIX,cvws.apple-dns.net,Proxy",
-        "DOMAIN-SUFFIX,news.apple-dns.net,Proxy",
-        "DOMAIN-SUFFIX,gateway.fe.apple-dns.net,Proxy",
-        "DOMAIN-SUFFIX,icloud-cdn.icloud.com.akadns.net,Proxy",
-        "DOMAIN-SUFFIX,www-cdn.icloud.com.akadns.net,Proxy",
-        "DOMAIN-SUFFIX,metrics.icloud.com,Reject",
-    }
     locally_owned_rules = {
         DONGQIUDI_AD_RULE.upper(),
     }
-    j_rules_clean = "\n".join([
-        line for line in j_rules_raw.splitlines()
-        if line.strip().split(",", 1)[0].upper() not in {"FINAL", "MATCH"}
-        and line.strip() not in upstream_apple_conflicts
-        and line.strip().upper() not in locally_owned_rules
-    ])
+    johnshall_groups = transform_johnshall_rules(
+        j_rules_raw,
+        proxy_policy=default_node,
+        locally_owned_rules=locally_owned_rules,
+    )
+    johnshall_reject_str = (
+        "\n# --- Johnshall 去广告区块 (REJECT) ---\n"
+        + "\n".join(johnshall_groups["reject"])
+        + "\n"
+    )
+    johnshall_proxy_entries = johnshall_groups["proxy"] + johnshall_groups["other"]
+    johnshall_proxy_str = (
+        "\n# --- Johnshall 基础代理区块 ---\n"
+        + "\n".join(johnshall_proxy_entries)
+        + "\n"
+    )
+    geoip_lines = johnshall_groups["geoip"] or ["GEOIP,CN,DIRECT"]
+    geoip_rules_str = (
+        "\n# --- 地域 IP 直连兜底 ---\n"
+        + "\n".join(geoip_lines)
+        + "\n"
+    )
 
     after_rules = inject_url_rewrite_rules(
         after_rules,
@@ -2019,6 +2275,7 @@ def build_config(
         after_rules,
         DONGQIUDI_MITM_HOSTNAMES,
         "Johnshall 后置区块",
+        exclude_hostnames=EXCLUDED_MITM_HOSTNAMES,
     )
 
     # 4. 并行获取并内联国内直连规则，客户端只执行构建时校验过的内容。
@@ -2060,15 +2317,18 @@ def build_config(
         domestic_results,
     )
     for line in openai_rules:
-        openai_rules_str += f"{attach_policy(line, openai_node)}\n"
+        routed = attach_policy(line, openai_node)
+        if claude_node == openai_node and routed.lower() in claude_emitted:
+            continue
+        openai_rules_str += f"{routed}\n"
     openai_rules_str += "\n"
 
     # Final defense-in-depth check across the fully merged OpenAI rules and every
     # selected domestic DIRECT snapshot.
     validate_openai_domestic_policy_compatibility(openai_rules, domestic_results)
 
-    # 5. 核心严格拼装顺序。SCCR2685 域名/IP 位于所有通用规则之前；
-    # 全局 NTP 在 Apple 域名后，避免改变受保护的 Apple 时间服务策略。
+    # 5. 核心严格拼装顺序：优先保证 Claude/OpenAI/Copilot 与 Apple/同花顺/懂球帝，
+    # 再执行 Johnshall Reject -> Johnshall Proxy -> 国内 App 域名直连 -> GEOIP,CN -> FINAL。
     final_rules = (
         claude_rules_str
         + apple_rules_str
@@ -2077,10 +2337,11 @@ def build_config(
         + dongqiudi_rules_str
         + openai_rules_str
         + copilot_rules_str
-        + "\n# --- Johnshall 去广告与基础代理区块 ---\n"
-        + j_rules_clean
+        + johnshall_reject_str
+        + johnshall_proxy_str
         + domestic_rules_str
-        + f"\n\n# 兜底规则\nFINAL,{default_node}\n"
+        + geoip_rules_str
+        + f"\n# 兜底规则\nFINAL,{default_node}\n"
     )
 
     generator_metadata = (

@@ -820,8 +820,10 @@ class RuleGeneratorTests(unittest.TestCase):
                 "# Dongqiudi Ads (REJECT)",
                 "# OpenAI (使用节点:",
                 "# GitHub Copilot & Codex (使用节点:",
-                "# --- Johnshall 去广告与基础代理区块 ---",
+                "# --- Johnshall 去广告区块 (REJECT) ---",
+                "# --- Johnshall 基础代理区块 ---",
                 "# --- 国内常用 APP 及服务 (DIRECT) ---",
+                "# --- 地域 IP 直连兜底 ---",
                 "# 兜底规则",
             ]
             positions = [generated.index(marker) for marker in ordered_markers]
@@ -839,8 +841,12 @@ class RuleGeneratorTests(unittest.TestCase):
                 f"DOMAIN,api.anthropic.com,{rules.claude_node}",
             )
             self.assertLess(
-                generated.index("DOMAIN-SUFFIX,time.apple.com,DIRECT"),
+                generated.index("DOMAIN-SUFFIX,apple.com,DIRECT"),
                 generated.index(f"DST-PORT,123,{rules.claude_node}"),
+            )
+            self.assertEqual(
+                first_embedded_domain_policy(generated, "time.apple.com"),
+                "DIRECT",
             )
 
             openai_block = openai_embedded_block(generated)
@@ -927,6 +933,14 @@ class RuleGeneratorTests(unittest.TestCase):
                         rules.claude_node,
                     )
             self.assertEqual(
+                first_embedded_domain_policy(generated, "api.githubcopilot.com"),
+                rules.openai_node,
+            )
+            self.assertEqual(
+                first_embedded_domain_policy(generated, "individual.githubcopilot.com"),
+                rules.openai_node,
+            )
+            self.assertEqual(
                 first_embedded_domain_policy(generated, rules.copilot_domains[0]),
                 rules.openai_node,
             )
@@ -939,12 +953,28 @@ class RuleGeneratorTests(unittest.TestCase):
             self.assertIn(f"DST-PORT,123,{rules.claude_node}", generated)
             self.assertNotIn("# Claude 上游补充规则", generated)
             self.assertIn(
+                f"DOMAIN-SUFFIX,githubcopilot.com,{rules.openai_node}", generated
+            )
+            self.assertIn(
                 f"DOMAIN,{rules.copilot_domains[0]},{rules.openai_node}", generated
             )
             for name in rules.domestic_lists:
                 with self.subTest(domestic=name):
                     self.assertIn(f"# {name} (在线校验快照内联)", generated)
-            self.assertIn("DOMAIN-SUFFIX,foreign.fixture.example,Proxy", generated)
+            self.assertIn(
+                f"DOMAIN-SUFFIX,foreign.fixture.example,{rules.default_node}",
+                generated,
+            )
+            self.assertLess(
+                generated.index("DOMAIN-SUFFIX,ads.fixture.example,Reject"),
+                generated.index(
+                    f"DOMAIN-SUFFIX,foreign.fixture.example,{rules.default_node}"
+                ),
+            )
+            self.assertLess(
+                generated.index("DOMAIN-SUFFIX,fixture.example,DIRECT"),
+                generated.index("GEOIP,CN,DIRECT"),
+            )
             self.assertEqual(generated.count(rules.DONGQIUDI_AD_RULE), 1)
             self.assertEqual(generated.count(rules.DONGQIUDI_REWRITE_RULE), 1)
             self.assertEqual(
@@ -1271,9 +1301,7 @@ class RuleGeneratorTests(unittest.TestCase):
             self.assertEqual(generated.upper().count("\nFINAL,"), 1)
             self.assertIn("# dns-server = comment must remain untouched", generated)
             self.assertEqual(
-                generated.count(
-                    "dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query"
-                ),
+                generated.count(rules.OPTIMIZED_DNS_SERVER),
                 1,
             )
 
@@ -1583,6 +1611,198 @@ class RuleGeneratorTests(unittest.TestCase):
                 [path.name for path in output_path.parent.iterdir()],
                 [output_path.name],
             )
+
+    def test_johnshall_transform_reorders_normalizes_dedups_and_strips_conflicts(self):
+        raw_johnshall = self.johnshall_content.replace(
+            "DOMAIN-SUFFIX,foreign.fixture.example,Proxy\n",
+            (
+                "DOMAIN-SUFFIX,ampproject.org,PROXY # Google AMP issue#237\n"
+                "DOMAIN-SUFFIX,appledaily.tw,Proxy\n"
+                "DOMAIN-SUFFIX,news-events.apple.com,Proxy\n"
+                "DOMAIN-SUFFIX,mesu-china.apple.com.akadns.net,Proxy\n"
+                "DOMAIN-SUFFIX,cdn.apple-mapkit.com,Proxy\n"
+                "DOMAIN-KEYWORD,aws,Proxy\n"
+                "DOMAIN-KEYWORD,amazon,Proxy\n"
+                "DOMAIN-SUFFIX,cloudfront.net,Proxy\n"
+                "DOMAIN-SUFFIX,akamaiedge.net,Proxy\n"
+                "DOMAIN-SUFFIX,pagead.l.google.com,Proxy\n"
+                "IP-CIDR,91.108.56.0/22,Proxy\n"
+                "IP-CIDR,2001:b28:f23d::/48,Proxy\n"
+                "DOMAIN-SUFFIX,foreign.fixture.example,Proxy\n"
+                "DOMAIN-SUFFIX,foreign.fixture.example,Proxy\n"
+            ),
+            1,
+        ).replace(
+            "DOMAIN-SUFFIX,ads.fixture.example,Reject\n",
+            (
+                "DOMAIN-SUFFIX,ads.fixture.example,Reject\n"
+                "DOMAIN-SUFFIX,ads.fixture.example,Reject\n"
+                "DOMAIN-SUFFIX,metrics.icloud.com,Reject\n"
+                "DOMAIN-SUFFIX,c.apple.com,Reject\n"
+                "IP-CIDR,101.227.14.80/29,Reject\n"
+            ),
+            1,
+        ).replace(
+            "hostname = fixture.example",
+            "hostname = *.google.cn,*.googlevideo.com",
+            1,
+        )
+
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+
+            def online_response(url, timeout, **kwargs):
+                if url == rules.johnshall_url:
+                    return FakeResponse(raw_johnshall)
+                if url == rules.domestic_lists["Zhihu"]:
+                    return FakeResponse(
+                        self.provider_content
+                        + "IP-CIDR,2402:4e00:1200:ed00:0:9089:6dac:96b6/128,no-resolve\n"
+                    )
+                return self.online_response(url, timeout, **kwargs)
+
+            with self.relaxed_build_context(online_response):
+                generated = rules.build_config(
+                    output_path=root / "custom.conf",
+                    cache_dir=root / "cache",
+                    backup_dir=None,
+                    now=datetime.datetime(2026, 7, 15, 12, 34, 56),
+                    openai_generated_path=root / "audit" / "OpenAI.generated.list",
+                )
+
+        # Inline comments stripped & Proxy unified to default_node
+        self.assertIn(
+            f"DOMAIN-SUFFIX,ampproject.org,{rules.default_node}",
+            generated,
+        )
+        self.assertNotIn("# Google AMP", generated)
+        self.assertNotIn(",Proxy", generated)
+        self.assertNotIn(",PROXY", generated)
+
+        # Apple CDN & News proxy rules removed while appledaily.tw stays proxied
+        self.assertIn(f"DOMAIN-SUFFIX,appledaily.tw,{rules.default_node}", generated)
+        self.assertNotIn("news-events.apple.com", generated)
+        self.assertNotIn("mesu-china.apple.com.akadns.net", generated)
+        self.assertNotIn("cdn.apple-mapkit.com", generated)
+        self.assertEqual(
+            first_embedded_domain_policy(generated, "mesu-china.apple.com.akadns.net"),
+            "DIRECT",
+        )
+        self.assertEqual(
+            first_embedded_domain_policy(generated, "cdn.apple-mapkit.com"),
+            "DIRECT",
+        )
+
+        # Over-broad / ad-conflicting Proxy rules removed
+        for excluded in (
+            "DOMAIN-KEYWORD,aws,",
+            "DOMAIN-KEYWORD,amazon,",
+            "DOMAIN-SUFFIX,cloudfront.net,",
+            "DOMAIN-SUFFIX,akamaiedge.net,",
+            "DOMAIN-SUFFIX,pagead.l.google.com,",
+        ):
+            self.assertNotIn(excluded, generated)
+
+        # IPv6 normalized to IP-CIDR6 and no-resolve added everywhere
+        self.assertIn(f"IP-CIDR,91.108.56.0/22,{rules.default_node},no-resolve", generated)
+        self.assertIn(
+            f"IP-CIDR6,2001:b28:f23d::/48,{rules.default_node},no-resolve",
+            generated,
+        )
+        self.assertIn("IP-CIDR,101.227.14.80/29,Reject,no-resolve", generated)
+        self.assertIn(
+            "IP-CIDR6,2402:4e00:1200:ed00:0:9089:6dac:96b6/128,DIRECT,no-resolve",
+            generated,
+        )
+
+        # Exact duplicates deduplicated across Reject, Proxy, and Claude->OpenAI
+        self.assertEqual(generated.count("DOMAIN-SUFFIX,ads.fixture.example,Reject"), 1)
+        self.assertEqual(
+            generated.count(f"DOMAIN-SUFFIX,foreign.fixture.example,{rules.default_node}"),
+            1,
+        )
+        self.assertEqual(
+            generated.count(f"DOMAIN-SUFFIX,sentry.io,{rules.openai_node}"),
+            1,
+        )
+        self.assertEqual(
+            first_embedded_domain_policy(generated, "sentry.io"),
+            rules.openai_node,
+        )
+
+        # MITM removes *.googlevideo.com while preserving *.google.cn
+        self.assertIn(
+            "hostname = ap.dongdianqiu.com,ap.dongqiudi.com,*.google.cn",
+            generated,
+        )
+        self.assertNotIn("*.googlevideo.com", generated)
+
+    def test_validate_generated_config_enforces_new_invariants(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+            with self.relaxed_build_context(self.online_response):
+                valid_config = rules.build_config(
+                    output_path=root / "custom.conf",
+                    cache_dir=root / "cache",
+                    backup_dir=None,
+                    now=datetime.datetime(2026, 7, 15, 12, 34, 56),
+                    openai_generated_path=root / "audit" / "OpenAI.generated.list",
+                )
+
+        bad_cases = {
+            "missing no-resolve": (
+                valid_config.replace(
+                    f"IP-CIDR,198.51.100.0/24,{rules.default_node},no-resolve",
+                    f"IP-CIDR,198.51.100.0/24,{rules.default_node}",
+                    1,
+                ),
+                "缺少 no-resolve",
+            ),
+            "ipv6 in IP-CIDR": (
+                valid_config.replace(
+                    f"IP-CIDR,198.51.100.0/24,{rules.default_node},no-resolve",
+                    f"IP-CIDR,2001:db8::/32,{rules.default_node},no-resolve",
+                    1,
+                ),
+                "IP-CIDR6",
+            ),
+            "inline comment in policy": (
+                valid_config.replace(
+                    f"DOMAIN-SUFFIX,foreign.fixture.example,{rules.default_node}",
+                    f"DOMAIN-SUFFIX,foreign.fixture.example,{rules.default_node} # bad",
+                    1,
+                ),
+                "行内注释",
+            ),
+            "bare Proxy policy": (
+                valid_config.replace(
+                    f"DOMAIN-SUFFIX,foreign.fixture.example,{rules.default_node}",
+                    "DOMAIN-SUFFIX,foreign.fixture.example,Proxy",
+                    1,
+                ),
+                "裸 Proxy",
+            ),
+            "domain rule after GEOIP": (
+                valid_config.replace(
+                    "GEOIP,CN,DIRECT\n",
+                    "GEOIP,CN,DIRECT\nDOMAIN-SUFFIX,late.example,DIRECT\n",
+                    1,
+                ),
+                "GEOIP,CN,DIRECT 之后",
+            ),
+            "excluded MITM hostname": (
+                valid_config.replace(
+                    "hostname = ap.dongdianqiu.com,ap.dongqiudi.com,fixture.example",
+                    "hostname = ap.dongdianqiu.com,ap.dongqiudi.com,*.googlevideo.com",
+                    1,
+                ),
+                "已排除的 hostname",
+            ),
+        }
+        for label, (broken, expected_msg) in bad_cases.items():
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(rules.RuleValidationError, expected_msg):
+                    rules.validate_generated_config(broken, min_rule_count=1)
 
 
 if __name__ == "__main__":
